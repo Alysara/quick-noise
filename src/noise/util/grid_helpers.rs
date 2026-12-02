@@ -81,6 +81,119 @@ impl<'a> Arena<'a> {
     }
 }
 
+pub struct RawBuffer<'a, A: Arch> {
+    pub slice: &'a mut [MaybeUninit<f32>],
+    _arch: std::marker::PhantomData<A>,
+}
+
+impl<'a, A: Arch> RawBuffer<'a, A> {
+    #[inline(always)]
+    pub fn with_cache(cache: &'a mut ArenaBuffer<A>) -> Self {
+        Self {
+            slice: cache.as_mut_slice(),
+            _arch: PhantomData,
+        }
+    }
+
+    /// # Safety
+    /// - Bounds are not checked.
+    /// - `T` must be 32 bits.
+    #[inline(always)]
+    pub unsafe fn load<T: SimdElement>(&self, index: usize) -> T {
+        unsafe {
+            let value = self.slice.get_unchecked(index);
+            std::mem::transmute_copy(value)
+        }
+    }
+
+    /// # Safety
+    /// - Bounds are not checked.
+    /// - `T` must be 32 bits.
+    #[inline(always)]
+    pub unsafe fn store<T: SimdElement>(&mut self, index: usize, value: T) {
+        unsafe {
+            *self.slice.get_unchecked_mut(index) = std::mem::transmute_copy(&value);
+        };
+    }
+
+    /// # Safety
+    /// - Bounds are not checked.
+    /// - `T` must be 32 bits.
+    #[inline(always)]
+    pub unsafe fn get_slice<T: SimdElement>(&self, range: Range<usize>) -> &[MaybeUninit<T>] {
+        unsafe {
+            let slice = self.slice.get_unchecked(range);
+            std::mem::transmute(slice)
+        }
+    }
+
+    /// # Safety
+    /// - Bounds are not checked.
+    /// - `T` must be 32 bits.
+    #[inline(always)]
+    pub unsafe fn get_slice_mut<T: SimdElement>(
+        &mut self,
+        range: Range<usize>,
+    ) -> &mut [MaybeUninit<T>] {
+        unsafe {
+            let slice = self.slice.get_unchecked_mut(range);
+            std::mem::transmute(slice)
+        }
+    }
+
+    /// # Safety
+    /// - Bounds are not checked.
+    /// - `T` must be 32 bits.
+    #[inline(always)]
+    pub unsafe fn load_simd<T: SimdElement>(&self, index: usize) -> Simd<T, A> {
+        unsafe {
+            let range = index..index + Simd::<f32, A>::LANES;
+            let slice = self.slice.get_unchecked(range);
+            let slice: &[T] = std::mem::transmute(slice);
+            Simd::from_slice_unchecked(slice)
+        }
+    }
+
+    /// # Safety
+    /// - Bounds are not checked.
+    /// - `T` must be 32 bits.
+    #[inline(always)]
+    pub unsafe fn load_simd_aligned<T: SimdElement>(&self, index: usize) -> Simd<T, A> {
+        unsafe {
+            let range = index..index + Simd::<f32, A>::LANES;
+            let slice = self.slice.get_unchecked(range);
+            let slice: &[T] = std::mem::transmute(slice);
+            Simd::from_aligned_slice_unchecked(slice)
+        }
+    }
+
+    /// # Safety
+    /// - Bounds are not checked.
+    /// - `T` must be 32 bits.
+    #[inline(always)]
+    pub unsafe fn store_simd<T: SimdElement>(&mut self, index: usize, reg: Simd<T, A>) {
+        unsafe {
+            let range = index..index + Simd::<f32, A>::LANES;
+            let slice = self.slice.get_unchecked_mut(range);
+            let slice: &mut [T] = std::mem::transmute(slice);
+            reg.copy_to_aligned_slice(slice);
+        }
+    }
+
+    /// # Safety
+    /// - Bounds are not checked.
+    /// - `T` must be 32 bits.
+    #[inline(always)]
+    pub unsafe fn store_simd_aligned<T: SimdElement>(&mut self, index: usize, reg: Simd<T, A>) {
+        unsafe {
+            let range = index..index + Simd::<f32, A>::LANES;
+            let slice = self.slice.get_unchecked_mut(range);
+            let slice: &mut [T] = std::mem::transmute(slice);
+            reg.copy_to_aligned_slice_unchecked(slice);
+        }
+    }
+}
+
 pub struct InterpolationConfig<A: Arch> {
     pub block_lanes: usize,
     pub has_block_head: bool,
@@ -330,23 +443,23 @@ pub fn fill_grid_indices<A: Arch, const D: usize>(
     out
 }
 
-#[inline(always)]
-pub(crate) fn configure_tiling<const D: usize>(params: &GridNoiseParams<D>) -> [Option<u32>; D] {
-    std::array::from_fn(|i| {
-        if let Some(val) = params.tiling[i] {
-            let float = val as f32 * params.frequency[i];
-            let nearness = (float - float.round()).abs();
-            assert!(
-                nearness < 0.001,
-                "frequency does not align with the tiling of {val} (frequency={}, nearness={nearness})!",
-                params.frequency[i]
-            );
-            Some(float.round() as u32)
-        } else {
-            None
-        }
-    })
-}
+// #[inline(always)]
+// pub(crate) fn configure_tiling<const D: usize>(params: &GridNoiseParams<D>) -> [Option<u32>; D] {
+//     std::array::from_fn(|i| {
+//         if let Some(val) = params.tiling[i] {
+//             let float = val as f32 * params.frequency[i];
+//             let nearness = (float - float.round()).abs();
+//             assert!(
+//                 nearness < 0.001,
+//                 "frequency does not align with the tiling of {val} (frequency={}, nearness={nearness})!",
+//                 params.frequency[i]
+//             );
+//             Some(float.round() as u32)
+//         } else {
+//             None
+//         }
+//     })
+// }
 
 #[inline(always)]
 pub(crate) fn simd_rem_euclid_i32<A: Arch>(x: Simd<i32, A>, t: i32) -> Simd<i32, A> {
@@ -366,7 +479,6 @@ pub(crate) enum SimdAccessMode {
 pub(crate) const FULL: u8 = SimdAccessMode::Full as u8;
 pub(crate) const PARTIAL: u8 = SimdAccessMode::Partial as u8;
 pub(crate) const SCALAR: u8 = SimdAccessMode::Scalar as u8;
-
 
 impl SimdAccessMode {
     #[inline(always)]

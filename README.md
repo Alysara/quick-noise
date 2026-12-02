@@ -5,6 +5,15 @@
 [![codecov](https://codecov.io/gh/Alysara/quick-noise/branch/main/graph/badge.svg)](https://codecov.io/gh/Alysara/quick-noise)
 [![MSRV](https://img.shields.io/badge/MSRV-1.95-orange.svg)](https://www.rust-lang.org)
 
+
+# Branch fused-grid-octaves
+
+Attempted to speed up grid noise by fusing octaves, but found that at smaller grid sizes it was slower and higher grid sizes
+require a non-strided access pattern avoid being memory bound. A fundamentally different approach for Perlin and Value
+is needed to fuse octaves effectively on large grids, and this approach is worse than the current for small grids.
+
+-------
+
 Blazingly fast SIMD procedural noise library for batch and uniform grid sampling with runtime feature detection on stable Rust.
 
 # Performance

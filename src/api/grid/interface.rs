@@ -6,23 +6,36 @@ use crate::api::grid::builder::GridNoiseBuilder;
 use crate::api::grid::octaves_builder::OctaveGridNoiseBuilder;
 use crate::api::octave::Octave;
 use crate::math::random::Random;
-use crate::simd::{ Arch, StaticArch };
+use crate::simd::{Arch, StaticArch};
 
 /// Handles raw parameters for grid noise generators
-#[derive(Copy, Clone, PartialEq, Debug)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct GridNoiseParams<const D: usize> {
-    pub seed: u32,
-    #[cfg_attr(feature = "serde", serde(with = "serde_arrays"))]
+pub struct GridNoiseParams<'a, const D: usize> {
     pub grid_size: [usize; D],
-    #[cfg_attr(feature = "serde", serde(with = "serde_arrays"))]
     pub position: [f64; D],
-    #[cfg_attr(feature = "serde", serde(with = "serde_arrays"))]
-    pub frequency: [f32; D],
-    pub weight: f32,
+    pub seeds: &'a [u32],
+    pub octaves: &'a [Octave<D>],
     pub magnification: f32,
-    #[cfg_attr(feature = "serde", serde(with = "serde_arrays"))]
     pub tiling: [Option<u32>; D],
+    pub initialize: bool,
+    pub finalize: bool,
+}
+
+impl<'a, const D: usize> GridNoiseParams<'a, D> {
+    pub fn validate_tiling(&self) {
+        for octave in self.octaves {
+            for i in 0..D {
+                if let Some(val) = self.tiling[i] {
+                    let float = val as f32 * octave.frequency[i];
+                    let nearness = (float - float.round()).abs();
+                    assert!(
+                        nearness < 0.001,
+                        "frequency does not align with the tiling of {val} (frequency={}, nearness={nearness})!",
+                        octave.frequency[i]
+                    );
+                }
+            }
+        }
+    }
 }
 
 pub trait GridGenerator<const D: usize>: Default + Copy + Clone + PartialEq {
@@ -30,21 +43,20 @@ pub trait GridGenerator<const D: usize>: Default + Copy + Clone + PartialEq {
     /// Generates noise for a grid region.
     ///
     /// # Type Parameters
+    /// - `A`: Simd feature set
     /// - `C`: Type of combiner used to layer noise
-    /// - `INIT`: Whether or not the generator should initialize dst
-    /// - `FINAL`: Whether or not the generator should finalize the final octave
     ///
     /// # Runtime Parameters
     /// - `params`: Config specifying general noise parameters
     /// - `combiner_config`: Config specifying combiner parameters
     /// - `state`: Buffer containing sample information across octaves
     /// - `dst`: Buffer to insert the results into
-    fn sample_grid<A: Arch, C: Combiner, const INIT: bool, const FINAL: bool>(
+    fn sample_grid<A: Arch, C: Combiner>(
         params: GridNoiseParams<D>,
         combiner_config: C::Config,
         gen_cfg: Self::GenConfig,
         state: &mut [f32],
-        dst: &mut [f32]
+        dst: &mut [f32],
     );
 }
 
@@ -228,7 +240,7 @@ impl<const D: usize, A: Arch> Grid<D, A> {
     /// - `G`: The algorithm to sample noise with.
     pub fn builder_with_octaves<'a, C: Combiner, G: GridGenerator<D>>(
         &self,
-        octave_list: &'a [Octave<D>]
+        octave_list: &'a [Octave<D>],
     ) -> OctaveGridNoiseBuilder<'a, D, C, G, A> {
         OctaveGridNoiseBuilder::new(self.config, octave_list)
     }

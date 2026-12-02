@@ -197,20 +197,20 @@ fn perlin_2d_octaves_benchmark(c: &mut Criterion) {
     group.throughput(Throughput::Elements(GRID_3D_VOLUME as u64));
 
     // --- quick-noise grid ---
-    {
-        use quick_noise::{Fbm, Grid, Perlin};
-        let grid = Grid::<3>::new(GRID_3D, GRID_3D, GRID_3D);
-        let mut result = vec![0.0; GRID_3D_VOLUME];
-        group.bench_function("quick-noise grid", |b| {
-            b.iter(|| {
-                grid.builder::<Fbm, Perlin>()
-                    .octaves(OCTAVES_3D)
-                    .frequency(BASE_FREQ_3D as f32)
-                    .fill(result.as_mut_slice());
-                black_box(&result);
-            });
-        });
-    }
+    // {
+    //     use quick_noise::{Fbm, Grid, Perlin};
+    //     let grid = Grid::<3>::new(GRID_3D, GRID_3D, GRID_3D);
+    //     let mut result = vec![0.0; GRID_3D_VOLUME];
+    //     group.bench_function("quick-noise grid", |b| {
+    //         b.iter(|| {
+    //             grid.builder::<Fbm, Perlin>()
+    //                 .octaves(OCTAVES_3D)
+    //                 .frequency(BASE_FREQ_3D as f32)
+    //                 .fill(result.as_mut_slice());
+    //             black_box(&result);
+    //         });
+    //     });
+    // }
 
     // --- quick-noise batch ---
     {

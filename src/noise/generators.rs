@@ -9,7 +9,7 @@ pub mod perlin {
     pub mod batch_2d;
     pub mod batch_3d;
     pub mod grid_2d;
-    pub mod grid_3d;
+    // pub mod grid_3d;
 }
 
 /// Fast blocky gradient noise that interpolates random values of each sample's cell.
@@ -18,8 +18,8 @@ pub struct Value {}
 pub mod value {
     pub mod batch_2d;
     pub mod batch_3d;
-    pub mod grid_2d;
-    pub mod grid_3d;
+    // pub mod grid_2d;
+    // pub mod grid_3d;
 }
 
 /// Smooth organic gradient noise using a skewed triangular grid for less artifacting.
@@ -28,7 +28,7 @@ pub struct Simplex {}
 pub mod simplex {
     pub mod batch_2d;
     pub mod batch_3d;
-    pub mod grid_2d;
+    // pub mod grid_2d;
 }
 
 /// Cellular noise distance function trait for function structs
@@ -257,5 +257,5 @@ pub struct Cellular<D: DistanceFn = Euclidean> {
 pub mod cellular {
     pub mod batch_2d;
     pub mod batch_3d;
-    pub mod grid_2d;
+    // pub mod grid_2d;
 }

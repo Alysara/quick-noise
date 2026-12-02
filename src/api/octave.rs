@@ -9,6 +9,15 @@ pub struct Octave<const D: usize> {
     pub frequency: [f32; D],
 }
 
+impl<const D: usize> Default for Octave<D> {
+    fn default() -> Self {
+        Self {
+            weight: 1.0,
+            frequency: std::array::from_fn(|_| 0.01),
+        }
+    }
+}
+
 impl<const D: usize> Octave<D> {
     /// Creates a new octave (noise pass) configuration with
     /// explicit frequencies for each dimension.

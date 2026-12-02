@@ -1,5 +1,6 @@
 use simply_simd::enable_targets;
 
+use crate::api::alloc::SmartBuffer;
 use crate::api::configs::*;
 use crate::api::grid::interface::{GridNoise, GridNoiseParams};
 use crate::api::octave::Octave;
@@ -15,13 +16,12 @@ fn get_max<const D: usize>(array: [f32; D]) -> f32 {
 
 #[enable_targets(A)]
 impl<const D: usize, C: Combiner, G: GridGenerator<D>> GridNoise<D, C, G> {
-
     /// Samples a uniform grid of noise using config structs and custom octaves.
-    /// Using the builders instead is recommended for ease-of-use. 
+    /// Using the builders instead is recommended for ease-of-use.
     ///
     /// # Type Parameters:
     /// - `A`: The simd feature set to use.
-    /// 
+    ///
     /// # Parameters:
     /// - `grid_config`: The parameters of the grid being sampled.
     /// - `noise_config`: The parameters of the noise being generated.
@@ -36,7 +36,7 @@ impl<const D: usize, C: Combiner, G: GridGenerator<D>> GridNoise<D, C, G> {
         octave_list: &[Octave<D>],
         dst: &mut [f32],
     ) {
-        let seed = Random::mix_u64_pair(noise_config.seed, grid_config.grid_seed);
+        let base_seed = Random::mix_u64_pair(noise_config.seed, grid_config.grid_seed);
         let (num_octaves, total_weight): (usize, f32) = octave_list
             .iter()
             .filter(|x| get_max(x.frequency) < 1.0)
@@ -51,15 +51,42 @@ impl<const D: usize, C: Combiner, G: GridGenerator<D>> GridNoise<D, C, G> {
             return;
         }
 
-        let mut params = GridNoiseParams {
-            seed: 0,
+        let mut octave_buffer = SmartBuffer::<Octave<D>, 32>::new();
+        let mut seed_buffer = SmartBuffer::<u32, 32>::new();
+
+        let octaves = octave_buffer.get_slice_mut(num_octaves);
+        let seeds = seed_buffer.get_slice_mut(num_octaves);
+
+        let mut i = 0;
+        for cur_octave in octave_list.iter() {
+            let min = cur_octave
+                .frequency
+                .iter()
+                .copied()
+                .fold(f32::MIN, f32::max);
+
+            if min >= 1.0 {
+                continue;
+            }
+
+            octaves[i] = *cur_octave;
+            octaves[i].weight *= weight_coef;
+            seeds[i] = gen_octave_seed(octaves[i].frequency, base_seed);
+
+            i += 1;
+        }
+
+        let params = GridNoiseParams {
+            seeds,
             grid_size: grid_config.grid_size,
+            octaves,
             position: grid_config.position,
-            frequency: [0.0; D],
-            weight: 0.0,
             magnification: noise_config.magnification,
             tiling: grid_config.tiling,
+            initialize: noise_config.initialize,
+            finalize: noise_config.finalize,
         };
+        params.validate_tiling();
 
         let total_size: usize = grid_config.grid_size.iter().product();
         let needed_state_size = total_size * C::State::<A>::STATE_SIZE;
@@ -67,46 +94,7 @@ impl<const D: usize, C: Combiner, G: GridGenerator<D>> GridNoise<D, C, G> {
         let mut arena = Arena::with_cache(&mut state_cache);
         let state = arena.allocate(needed_state_size);
         let state = unsafe { state.assume_init_mut() };
-        let f_config = *combiner_config;
-        let g_config = *gen_cfg;
 
-        // First octave:
-        let mut octave_iter = octave_list.iter().filter(|x| get_max(x.frequency) < 1.0);
-        if let Some(octave) = octave_iter.next() {
-            params.seed = gen_octave_seed(octave.frequency, seed);
-            params.frequency = octave.frequency;
-            params.weight = octave.weight * weight_coef;
-
-            match (
-                noise_config.initialize,
-                noise_config.finalize && num_octaves == 1,
-            ) {
-                (true, true) => G::sample_grid::<A, C, true, true>(params, f_config, g_config, state, dst),
-                (false, true) => G::sample_grid::<A, C, false, true>(params, f_config, g_config, state, dst),
-                (true, false) => G::sample_grid::<A, C, true, false>(params, f_config, g_config, state, dst),
-                (false, false) => {
-                    G::sample_grid::<A, C, false, false>(params, f_config, g_config, state, dst)
-                }
-            }
-        }
-
-        // Subsequent octaves:
-        for octave in octave_iter.by_ref().take(num_octaves.saturating_sub(2)) {
-            params.seed = gen_octave_seed(octave.frequency, seed);
-            params.frequency = octave.frequency;
-            params.weight = octave.weight * weight_coef;
-            G::sample_grid::<A, C, false, false>(params, f_config, g_config, state, dst);
-        }
-
-        // Final octave:
-        if let Some(octave) = octave_iter.next() {
-            params.seed = gen_octave_seed(octave.frequency, seed);
-            params.frequency = octave.frequency;
-            params.weight = octave.weight * weight_coef;
-            match noise_config.finalize {
-                true => G::sample_grid::<A, C, false, true>(params, f_config, g_config, state, dst),
-                false => G::sample_grid::<A, C, false, false>(params, f_config, g_config, state, dst),
-            }
-        }
+        G::sample_grid::<A, C>(params, *combiner_config, *gen_cfg, state, dst);
     }
 }
